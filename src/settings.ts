@@ -2,6 +2,8 @@ import { DEFAULT_SORT, type SortOrder } from "./sort";
 
 export interface BetterBacklinksSettings {
 	showSection: boolean;
+	/** Show a separate group of notes the current note links to. */
+	showOutgoingLinks: boolean;
 	/** Card order for notes that haven't been given their own from the sort menu. */
 	defaultSort: SortOrder;
 	/** Cards start expanded when the note has this many backlinks or fewer. */
@@ -45,6 +47,7 @@ export interface BetterBacklinksSettings {
 
 export const DEFAULT_SETTINGS: BetterBacklinksSettings = {
 	showSection: true,
+	showOutgoingLinks: false,
 	defaultSort: DEFAULT_SORT,
 	expandUpTo: 4,
 	mentionsPerCard: 3,

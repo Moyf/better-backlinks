@@ -33,6 +33,8 @@ import { openMention, openProperty } from "./navigate";
 import { propertyRows } from "./properties";
 import { combineSources } from "./combine";
 import { compareBy, SORT_ORDERS, sortLabel } from "./sort";
+import { findOutgoingLinks, type OutgoingLink } from "./outgoing-links";
+import { OutgoingLinksGroup } from "./outgoing-group";
 
 export const HOVER_SOURCE = "better-backlinks";
 
@@ -54,6 +56,8 @@ export class BacklinksPanel extends Component implements HoverParent {
 	private readonly sortEl: HTMLElement;
 	private readonly cardsEl: HTMLElement;
 	private readonly cards = new Map<string, Card>();
+	private readonly outgoingGroup: OutgoingLinksGroup;
+	private outgoingSources: OutgoingLink[] = [];
 	private readonly tasksGroupEl: HTMLElement;
 	private readonly tasksCountEl: HTMLElement;
 	private readonly tasksCardsEl: HTMLElement;
@@ -102,6 +106,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		setIcon(this.sortEl, "arrow-up-narrow-wide");
 		this.toggleAllEl = headerEl.createEl("button", { cls: "better-backlinks-toggle-all" });
 		this.cardsEl = panelEl.createDiv({ cls: "better-backlinks-cards" });
+		this.outgoingGroup = this.addChild(new OutgoingLinksGroup(panelEl, this.app, this, HOVER_SOURCE));
 		this.createdGroupEl = panelEl.createDiv({ cls: "better-backlinks-group" });
 		this.createdGroupEl.hide();
 		const createdHeaderEl = this.createdGroupEl.createDiv({ cls: "better-backlinks-header" });
@@ -146,6 +151,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.clearCards();
 		this.target = file;
 		this.linkedSources = [];
+		this.outgoingSources = [];
 		this.createdSources = [];
 		this.taskSources = [];
 		this.taskToken++;
@@ -165,6 +171,9 @@ export class BacklinksPanel extends Component implements HoverParent {
 			includeTitleMatches,
 		});
 		this.linkedSources = sources;
+		this.outgoingSources = this.plugin.settings.showOutgoingLinks
+			? findOutgoingLinks(this.app, target, { excluded, includePropertyLinks })
+			: [];
 		const period = this.plugin.periodFor(target);
 		this.createdUnit = period?.unit ?? "day";
 		this.createdTitleEl.setText(this.createdUnit === "week" ? "Created this week" : "Created on this day");
@@ -239,13 +248,15 @@ export class BacklinksPanel extends Component implements HoverParent {
 		const tasks = [...this.taskSources].sort(compare);
 		this.sortEl.setAttr("aria-label", `Sort: ${sortLabel(this.plugin.getSort(target.path))}`);
 
-		const shown = linked.length > 0 || unlinked.length > 0 || created.length > 0 || tasks.length > 0;
+		const shown = linked.length > 0 || unlinked.length > 0 || created.length > 0 || tasks.length > 0 || this.outgoingSources.length > 0;
 		if (!shown) {
 			this.clearCards();
 			this.host.onRender(false);
 			return;
 		}
 		const { expandUpTo } = this.plugin.settings;
+		// Forward links stay separate, even when incoming groups are combined.
+		this.outgoingGroup.render(target.path, this.outgoingSources, this.plugin.getSort(target.path));
 
 		this.tasksGroupEl.toggle(tasks.length > 0);
 		this.tasksCountEl.setText(plural(tasks.reduce((n, s) => n + (s.taskCount ?? 0), 0), "task"));
@@ -268,7 +279,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 			return;
 		}
 
-		this.countEl.toggle(linked.length > 0);
+		this.countEl.toggle(linked.length > 0 || this.outgoingSources.length > 0);
 		this.countEl.setText(plural(linked.length, "note"));
 		this.syncCards(this.cards, this.cardsEl, linked, () => linked.length <= expandUpTo);
 
@@ -408,6 +419,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.unlinkedCards.clear();
 		this.tasksCardsEl.empty();
 		this.cardsEl.empty();
+		this.outgoingGroup.clear();
 		this.createdCardsEl.empty();
 		this.unlinkedCardsEl.empty();
 	}
