@@ -56,4 +56,36 @@ describe("group collapse state", () => {
 		expect(state.get("B.md", "combined")).toBe(false);
 		expect(state.get("Folder/Renamed.md", "tasks")).toBe(true);
 	});
+
+	it("migrates nested notes on a single folder rename without touching sibling prefixes", () => {
+		const state = new GroupCollapseState();
+		state.set("foo/Note.md", "tasks", true);
+		state.set("foo/nested/Note.md", "outgoing", true);
+		state.set("foobar/Note.md", "combined", true);
+		state.set("foo.md", "unlinked", true);
+		state.set("new/Note.md", "tasks", true); // collision retains the collapsed state
+		state.set("new/Note.md", "backlinks", true);
+		expect(state.renameFolder("foo", "new")).toBe(true);
+		expect(state.toJSON()).toEqual({
+			"new/Note.md\ntasks": true,
+			"new/nested/Note.md\noutgoing": true,
+			"foobar/Note.md\ncombined": true,
+			"foo.md\nunlinked": true,
+			"new/Note.md\nbacklinks": true,
+		});
+		expect(state.renameFolder("foo", "elsewhere")).toBe(false);
+		expect(state.renameFolder("new", "new")).toBe(false);
+		expect(state.rename("new/Note.md", "new/Note.md")).toBe(false);
+	});
+
+	it("moves a snapshot of nested folder paths exactly once", () => {
+		const state = new GroupCollapseState();
+		state.set("old/Note.md", "tasks", true);
+		state.set("old/sub/Note.md", "backlinks", true);
+		expect(state.renameFolder("old", "old/sub")).toBe(true);
+		expect(state.toJSON()).toEqual({
+			"old/sub/Note.md\ntasks": true,
+			"old/sub/sub/Note.md\nbacklinks": true,
+		});
+	});
 });

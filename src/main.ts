@@ -1,4 +1,4 @@
-import { debounce, MarkdownView, normalizePath, Plugin, TFile } from "obsidian";
+import { debounce, MarkdownView, normalizePath, Plugin, TFile, TFolder } from "obsidian";
 import { obsidianMoment } from "./backlink-index";
 import { coreBacklinksInDocument } from "./core-backlinks";
 import { CoreBacklinksModal } from "./core-notice";
@@ -118,6 +118,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 			this.registerEvent(
 				vault.on("rename", (file, oldPath) => {
 					if (file instanceof TFile) this.renameSavedState(oldPath, file.path);
+					else if (file instanceof TFolder && this.collapsedGroups.renameFolder(oldPath, file.path)) this.saveSoon();
 					this.renameExclusions(oldPath, file.path);
 					for (const panel of this.panels()) {
 						panel.forgetUnlinked(oldPath);

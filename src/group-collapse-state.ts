@@ -46,6 +46,7 @@ export class GroupCollapseState {
 	}
 
 	rename(oldPath: string, newPath: string): boolean {
+		if (oldPath === newPath) return false;
 		let changed = false;
 		for (const group of GROUP_COLLAPSE_IDS) {
 			if (this.keys.delete(keyFor(oldPath, group))) {
@@ -54,5 +55,17 @@ export class GroupCollapseState {
 			}
 		}
 		return changed;
+	}
+
+	/** A folder rename may be a single vault event, with no descendant file events. */
+	renameFolder(oldPath: string, newPath: string): boolean {
+		if (!oldPath || !newPath || oldPath === newPath) return false;
+		const prefix = oldPath + "/";
+		const moved = [...this.keys].filter((key) => key.startsWith(prefix));
+		// Work from a snapshot, then delete before adding: destination collisions
+		// still mean collapsed and a nested path cannot be moved twice.
+		for (const key of moved) this.keys.delete(key);
+		for (const key of moved) this.keys.add(newPath + key.slice(oldPath.length));
+		return moved.length > 0;
 	}
 }
