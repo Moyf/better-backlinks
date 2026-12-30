@@ -164,4 +164,32 @@ describe("outgoing note references", () => {
 		expect([...links].sort(compareBy("modified-desc")).map(x => x.file.basename)).toEqual(["Note 2", "Note 10"]);
 		expect([...links].sort(compareBy("created-desc")).map(x => x.file.basename)).toEqual(["Note 10", "Note 2"]);
 	});
+
+	it("applies the existing exact vault-path exclusions to all outgoing reference types", () => {
+		const f = fixture();
+		f.add("Root.md", ["Root"]);
+		f.add("Root copy.md", ["Root copy"]);
+		f.add("Archive/Hidden.md", ["Hidden"]);
+		f.add("Archive/Sub/Nested.md", ["Nested"]);
+		f.add("Archive2/Allowed.md", ["Allowed"]);
+		f.add("archive/Case distinct.md", ["Case distinct"]);
+		f.add("Archive.md", ["Archive file"]);
+		f.setCache({
+			links: [ref("Root"), ref("Root copy"), ref("Hidden"), ref("Archive file")],
+			embeds: [ref("Nested"), ref("Allowed")],
+			frontmatterLinks: [property("Hidden"), property("Case distinct")],
+		});
+		expect(summary(f.app, f.source, {
+			...options, excluded: { folders: ["/Archive/"], notes: ["Root.md"] },
+		})).toEqual([
+			["Root copy.md", 1], ["Archive.md", 1], ["Archive2/Allowed.md", 1], ["archive/Case distinct.md", 1],
+		]);
+		// The viewed note is not itself a row. Excluding it does not hide other destinations.
+		expect(summary(f.app, f.source, {
+			...options, excluded: { folders: ["Work"], notes: [f.source.path] },
+		})).toEqual([
+			["Root.md", 1], ["Root copy.md", 1], ["Archive/Hidden.md", 2], ["Archive.md", 1],
+			["Archive/Sub/Nested.md", 1], ["Archive2/Allowed.md", 1], ["archive/Case distinct.md", 1],
+		]);
+	});
 });
