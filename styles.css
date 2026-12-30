@@ -62,6 +62,55 @@
 	line-height: var(--line-height-tight);
 }
 
+/* A group's disclosure controls its card list, never the cards themselves. */
+.better-backlinks-header .better-backlinks-group-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 7px;
+	min-width: 0;
+	height: auto;
+	padding: 3px 0;
+	border: none;
+	background: none;
+	box-shadow: none;
+	font-family: inherit;
+	cursor: var(--cursor);
+}
+
+.better-backlinks-header .better-backlinks-group-toggle:hover:not(:disabled) {
+	background: none;
+	color: var(--text-normal);
+}
+
+.better-backlinks-group-toggle:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 3px;
+}
+
+.better-backlinks-group-toggle:disabled {
+	opacity: 1;
+	cursor: default;
+}
+
+.better-backlinks-group-toggle:disabled .better-backlinks-group-chevron {
+	visibility: hidden;
+}
+
+.better-backlinks-group-chevron {
+	display: inline-flex;
+	flex-shrink: 0;
+	color: var(--text-muted);
+	--icon-size: var(--icon-s);
+}
+
+.better-backlinks-group-toggle .better-backlinks-count {
+	flex-shrink: 0;
+}
+
+.better-backlinks-cards[hidden] {
+	display: none;
+}
 /* Sort button: pushed right, with Collapse all / Expand all after it. */
 .better-backlinks-header .better-backlinks-sort {
 	margin-left: auto;
