@@ -23,6 +23,18 @@ export const Keymap={isModEvent:event=>event.ctrlKey||event.metaKey};
 export const MarkdownRenderer={render(){throw Error("Fixture must not read excerpt text");}};
 export class Menu {}
 export class MarkdownView {}
+export class Plugin extends Component { async saveData(data){this.savedData=JSON.parse(JSON.stringify(data));} }
+export class PluginSettingTab { constructor(app,plugin){this.app=app;this.plugin=plugin;this.containerEl=document.createElement("div");} }
+export class TFile {}
+export class TFolder {}
+export class ItemView extends Component {}
+export class Modal {}
+export class Setting {}
+export class AbstractInputSuggest {}
+export const debounce=fn=>fn;
+export const normalizePath=path=>path.split("/").filter(Boolean).join("/");
+export const prepareFuzzySearch=()=>()=>null;
+export const renderResults=()=>{};
 export const moment=()=>{throw Error("Fixture should not call moment")};
 export const editorInfoField=undefined;
 export const getLinkpath=link=>link.split("#")[0];
@@ -31,7 +43,7 @@ export function setIcon(el, name){el.textContent=name==="chevron-right"?"›":na
 
 const { outputFiles } = await build({
 	stdin: {
-		contents: 'import {BacklinksPanel} from "./src/panel.ts"; import {DEFAULT_SETTINGS} from "./src/settings.ts"; import {GroupCollapseState} from "./src/group-collapse-state.ts"; window.fixture={BacklinksPanel,DEFAULT_SETTINGS,GroupCollapseState};',
+		contents: 'import {BacklinksPanel} from "./src/panel.ts"; import {DEFAULT_SETTINGS} from "./src/settings.ts"; import {GroupCollapseState} from "./src/group-collapse-state.ts"; import BetterBacklinksPlugin from "./src/main.ts"; import {BetterBacklinksSettingTab} from "./src/settings-tab.ts"; import {BacklinksSidebarView} from "./src/sidebar.ts"; import {TFile,TFolder} from "obsidian"; window.fixture={BacklinksPanel,DEFAULT_SETTINGS,GroupCollapseState,BetterBacklinksPlugin,BetterBacklinksSettingTab,BacklinksSidebarView,TFile,TFolder};',
 		resolveDir: process.cwd(),
 	},
 	format: "iife",
@@ -81,7 +93,7 @@ try {
 	await page.addStyleTag({ content: ".note .better-backlinks-panel{padding-inline:20px;border-radius:8px}" });
 	await page.addScriptTag({ content: outputFiles[0].text });
 
-	const initial = await page.evaluate(() => {
+	const initial = await page.evaluate(async () => {
 		const proto = HTMLElement.prototype;
 		const make = (parent, tag, opts = {}) => {
 			const el = parent.ownerDocument.createElement(tag);
@@ -271,6 +283,59 @@ try {
 		mainCache.links.pop();footer.refresh();
 		assertEq(titles(footer),wanted,"metadata removal");
 		assertEq([reads,scans],[0,0],"no vault scan or text IO");
+		// Use the real settings tab and plugin save/rerender path with synthetic
+		// host objects. This deliberately does not mutate the original fixture.
+		const {BetterBacklinksPlugin,BetterBacklinksSettingTab,BacklinksSidebarView,TFile,TFolder}=window.fixture;
+		const realPlugin=new BetterBacklinksPlugin();
+		realPlugin.settings={...DEFAULT_SETTINGS,includeTitleMatches:false,showUnlinkedMentions:false,expandUpTo:0,
+			showOutgoingLinks:true,defaultSort:"name-asc"};
+		const folder=Object.assign(new TFolder(),{path:"Research"});
+		const realApp={...app,vault:{...app.vault,getFolderByPath:path=>path===folder.path?folder:null},
+			workspace:{...app.workspace,getLeavesOfType:()=>[]}};
+		realPlugin.app=realApp;
+		const hiddenHost=document.createElement("div");hiddenHost.hidden=true;document.body.append(hiddenHost);
+		const makeRealPanel=()=>{const p=new BacklinksPanel(realPlugin,{isLive:()=>true,onRender:()=>{}});
+			hiddenHost.append(p.el);p.load();p.setTarget(source);p.refresh();return p;};
+		const realFooter=makeRealPanel(),realSide=makeRealPanel();
+		realPlugin.sections.set({}, {panel:realFooter,rerender:()=>realFooter.rerender()});
+		const sidebarHost=Object.assign(Object.create(BacklinksSidebarView.prototype),{panel:realSide});
+		realApp.workspace.getLeavesOfType=type=>type==="better-backlinks-sidebar"?[{view:sidebarHost}]:[];
+		const tab=new BetterBacklinksSettingTab(realApp,realPlugin);
+		const outgoingDef=tab.getSettingDefinitions().find(d=>d.control?.key==="showOutgoingLinks");
+		assertEq(outgoingDef?.name,"Show outgoing links section","actual settings label");
+		assertEq([titles(realFooter),titles(realSide)],[wanted,wanted],"real settings integration starts unfiltered");
+		await tab.addExclusion(folder);
+		const withoutFolder=["Design notes","Meeting log","Release checklist"];
+		assertEq([titles(realFooter),titles(realSide)],[withoutFolder,withoutFolder],"folder exclusion rerenders both panels without note switch");
+		assertEq(realPlugin.savedData.settings.excludedFolders,["Research"],"folder exclusion persisted");
+		assertEq([realFooter,realSide].map(p=>p.el.querySelectorAll(":scope > .better-backlinks-cards .better-backlinks-card").length),[0,0],"same folder filters incoming cards");
+		await tab.addExclusion(Object.assign(new TFile(),checklist));
+		const withoutBoth=["Design notes","Meeting log"];
+		assertEq([titles(realFooter),titles(realSide)],[withoutBoth,withoutBoth],"note exclusion also filters property destinations");
+		assertEq(realPlugin.savedData.settings.excludedNotes,[checklist.path],"note exclusion persisted");
+		assertEq([realFooter,realSide].map(p=>group(p).querySelector(".better-backlinks-count").textContent),["2 notes","2 notes"],"counts update immediately after save");
+		await tab.addExclusion(Object.assign(new TFile(),source));
+		assertEq([titles(realFooter),titles(realSide)],[withoutBoth,withoutBoth],"excluding viewed note leaves other destinations visible");
+		// Run the same extra-button callback a user invokes in Settings.
+		const removeExclusion=async(name)=>{
+			const list=tab.getSettingDefinitions().find(d=>d.heading==="Excluded folders and notes");
+			const entry=list.items.find(d=>d.name===name);
+			let click;
+			entry.render({addExtraButton(f){const button={setIcon(){return this},setTooltip(){return this},onClick(cb){click=cb;return this}};f(button);return this;}});
+			click();await new Promise(resolve=>setTimeout(resolve,0));
+		};
+		await removeExclusion("Research");
+		const withoutChecklist=["Design notes","Meeting log","Research plan"];
+		assertEq([titles(realFooter),titles(realSide)],[withoutChecklist,withoutChecklist],"removing folder exclusion restores both panels");
+		await removeExclusion(checklist.path.replace(/\.md$/,""));
+		assertEq([titles(realFooter),titles(realSide)],[wanted,wanted],"removing note exclusion restores property link");
+		await tab.addExclusion(Object.assign(new TFolder(),{path:"Projects"}));
+		await tab.addExclusion(Object.assign(new TFolder(),{path:"Logs"}));
+		await tab.addExclusion(folder);
+		assertEq([realFooter,realSide].map(p=>[titles(p),group(p).hidden]),[[[],true],[[],true]],"all excluded outgoing rows hide the empty group");
+		await removeExclusion("Projects");
+		assertEq([titles(realFooter),titles(realSide)],[["Design notes","Release checklist"],["Design notes","Release checklist"]],"removal restores outgoing-only group");
+		realFooter.unload();realSide.unload();hiddenHost.remove();
 		window.outgoingDemo={ footer,side,nav,hovers,group,source,titles,disclosure,cards };
 		return { checks, destinationCount:wanted.length };
 	});

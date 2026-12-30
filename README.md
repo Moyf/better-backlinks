@@ -22,7 +22,7 @@ Each card shows how many times the note links here and when it was last modified
 
 ### Outgoing links
 
-Turn on **Show outgoing links** to list the existing notes this note links to, in a separate group below the backlinks in the footer and sidebar. Click the Outgoing links heading to collapse the group independently of Backlinks; its state follows the note across both surfaces. Each destination gets one compact row with its reference count and date, sorted with the note's existing sort menu. Click its title to open the destination note; Cmd/Ctrl-click opens another tab, and the usual Page Preview works on hover. Aliases and different headings or blocks in the same note share a row, which opens the note itself.
+Turn on **Show outgoing links section** to list the existing notes this note links to, in a separate group below the backlinks in the footer and sidebar. Click the Outgoing links heading to collapse the group independently of Backlinks; its state follows the note across both surfaces. Each destination gets one compact row with its reference count and date, sorted with the note's existing sort menu. Click its title to open the destination note; Cmd/Ctrl-click opens another tab, and the usual Page Preview works on hover. Aliases and different headings or blocks in the same note share a row, which opens the note itself.
 
 Resolved Markdown links and Markdown note embeds count. Property links follow **Include links in properties**. Self-links, links inside code, missing notes, attachments, external links and excluded destinations do not appear. The group is hidden when empty, is off by default, and stays separate in the combined list so forward links are not mistaken for backlinks.
 
@@ -128,7 +128,7 @@ Better Backlinks works on desktop and mobile and needs Obsidian 1.7.2 or later.
 | Highlight matches | On | Highlights links to this note in excerpts and properties, and the matching part of title-match titles. When off, they look like ordinary links and text but still jump to the mention when clicked. |
 | Show in Reading view | On | Shows the bottom section in Reading view too. |
 | Include links in properties | On | Includes property links in backlinks and outgoing links. Turn it off to count links in the note body only. |
-| Show outgoing links | Off | Adds a separate group of notes the current note links to. |
+| Show outgoing links section | Off | Adds a separate group of notes the current note links to. |
 | Include title matches | On | Shows notes whose title contains this note's name, even without a link. |
 | Show unlinked mentions | On | Lists notes that mention this note's name as plain text, with buttons to link them. |
 | Show everything in one list | Off | Combines backlinks, notes created on the day or week, and unlinked mentions into one list, with one card per note. |
@@ -142,7 +142,7 @@ Better Backlinks works on desktop and mobile and needs Obsidian 1.7.2 or later.
 
 **Excluding folders and notes**
 
-Type in **Exclude a folder or note** and pick a match from the suggestions to keep it out of every group in the backlinks section and sidebar. Excluding a folder covers every note inside it, including in subfolders. Everything excluded is listed under **Excluded folders and notes**, each with a delete button to remove it. Entries follow their folder or note when it's renamed or moved. An entry whose folder or note no longer exists is marked as not found, so you can remove it.
+Type in **Exclude a folder or note** and pick a match from the suggestions to keep it out of every group in the footer and sidebar, including outgoing link destinations. The exclusion filters rows, not the note currently open. Excluding a folder covers every note inside it, including in subfolders. Everything excluded is listed under **Excluded folders and notes**, each with a delete button to remove it. Entries follow their folder or note when it's renamed or moved. An entry whose folder or note no longer exists is marked as not found, so you can remove it.
 
 **Creation dates**
 

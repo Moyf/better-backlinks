@@ -44,8 +44,8 @@ export class BetterBacklinksSettingTab extends PluginSettingTab {
 				control: { type: "toggle", key: "showSection" },
 			},
 			{
-				name: "Show outgoing links",
-				desc: "Show a separate group of existing notes this note links to, in the footer and sidebar.",
+				name: "Show outgoing links section",
+				desc: "Show a separate group of existing notes this note links to, in the footer and sidebar. Excluded destinations are not shown.",
 				control: { type: "toggle", key: "showOutgoingLinks" },
 			},
 			{
@@ -119,7 +119,7 @@ export class BetterBacklinksSettingTab extends PluginSettingTab {
 				items: [
 					{
 						name: "Exclude a folder or note",
-						desc: "Excluded folders and notes never appear in the backlinks section or sidebar, in any group. Excluding a folder covers every note inside it, including in subfolders. Start typing to pick a folder or note from your vault.",
+						desc: "Excluded notes never appear as rows in any group, including outgoing link destinations, in the footer or sidebar. Excluding a folder covers every note inside it, including in subfolders. Start typing to pick a folder or note from your vault.",
 						aliases: ["excluded folders", "excluded notes", "ignore", "hide"],
 						render: (setting) => this.renderExclusionInput(setting),
 					},
