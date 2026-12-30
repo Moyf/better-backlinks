@@ -64,6 +64,10 @@ export class OutgoingLinksGroup extends Component {
 
 	/** Keep existing anchors and their focus when the cache refreshes. */
 	render(sourcePath: string, links: OutgoingLink[], order: SortOrder) {
+		const focused = this.cardsEl.ownerDocument.activeElement;
+		const focusedRow = focused && this.cardsEl.contains(focused)
+			? [...this.rows.values()].find(row => row.title === focused)
+			: undefined;
 		this.sourcePath = sourcePath;
 		this.el.toggle(links.length > 0);
 		this.countEl.setText(plural(links.length, "note"));
@@ -92,6 +96,12 @@ export class OutgoingLinksGroup extends Component {
 			if (seen.has(path)) continue;
 			row.el.remove();
 			this.rows.delete(path);
+		}
+		// Moving a live anchor can blur it even when its DOM identity is preserved.
+		if (focusedRow && this.cardsEl.contains(focusedRow.title) &&
+			focusedRow.title !== this.cardsEl.ownerDocument.activeElement &&
+			focusedRow.title.getClientRects().length > 0) {
+			focusedRow.title.focus({ preventScroll: true });
 		}
 	}
 

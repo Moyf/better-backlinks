@@ -279,7 +279,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 			return;
 		}
 
-		this.countEl.toggle(linked.length > 0 || this.outgoingSources.length > 0);
+		this.countEl.toggle(linked.length > 0);
 		this.countEl.setText(plural(linked.length, "note"));
 		this.syncCards(this.cards, this.cardsEl, linked, () => linked.length <= expandUpTo);
 
