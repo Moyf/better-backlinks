@@ -44,6 +44,11 @@ export class BetterBacklinksSettingTab extends PluginSettingTab {
 				control: { type: "toggle", key: "showSection" },
 			},
 			{
+				name: "Show outgoing links",
+				desc: "Show a separate group of existing notes this note links to, in the footer and sidebar.",
+				control: { type: "toggle", key: "showOutgoingLinks" },
+			},
+			{
 				name: "Default sort order",
 				desc: "How cards are ordered. Any note can use its own order, chosen from the sort button in its backlinks header.",
 				control: {
@@ -73,7 +78,7 @@ export class BetterBacklinksSettingTab extends PluginSettingTab {
 			},
 			{
 				name: "Include links in properties",
-				desc: "Count links in a note's properties as backlinks. They appear as a row at the top of the card.",
+				desc: "Include property links in backlinks and outgoing links. In backlink cards they appear as a row at the top.",
 				control: { type: "toggle", key: "includePropertyLinks" },
 			},
 			{

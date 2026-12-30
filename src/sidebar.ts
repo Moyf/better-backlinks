@@ -19,7 +19,9 @@ export class BacklinksSidebarView extends ItemView {
 		this.emptyEl = createDiv({ cls: "better-backlinks-sidebar-empty" });
 		this.panel = new BacklinksPanel(plugin, {
 			isLive: () => true,
-			onRender: (shown) => this.showEmpty(shown ? null : "No backlinks for this note."),
+			onRender: (shown) => this.showEmpty(shown ? null : plugin.settings.showOutgoingLinks
+				? "No backlinks or outgoing links for this note."
+				: "No backlinks for this note."),
 		});
 	}
 

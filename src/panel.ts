@@ -35,6 +35,8 @@ import { combineSources } from "./combine";
 import { GroupDisclosure } from "./group-disclosure";
 import type { GroupCollapseId } from "./group-collapse-state";
 import { compareBy, SORT_ORDERS, sortLabel } from "./sort";
+import { findOutgoingLinks, type OutgoingLink } from "./outgoing-links";
+import { OutgoingLinksGroup } from "./outgoing-group";
 
 export const HOVER_SOURCE = "better-backlinks";
 
@@ -56,6 +58,8 @@ export class BacklinksPanel extends Component implements HoverParent {
 	private readonly sortEl: HTMLElement;
 	private readonly cardsEl: HTMLElement;
 	private readonly cards = new Map<string, Card>();
+	private readonly outgoingGroup: OutgoingLinksGroup;
+	private outgoingSources: OutgoingLink[] = [];
 	private readonly groupDisclosures: { disclosure: GroupDisclosure; id: () => GroupCollapseId }[] = [];
 	private readonly tasksDisclosure: GroupDisclosure;
 	private readonly backlinksDisclosure: GroupDisclosure;
@@ -109,6 +113,10 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.cardsEl = panelEl.createDiv({ cls: "better-backlinks-cards" });
 		this.backlinksDisclosure = this.addGroupDisclosure(headerEl, this.cardsEl, () => this.combined ? "combined" : "backlinks", "Backlinks");
 		this.countEl = this.backlinksDisclosure.countEl;
+		this.outgoingGroup = this.addChild(new OutgoingLinksGroup(
+			panelEl, this.app, this, HOVER_SOURCE,
+			(header, cards) => this.addGroupDisclosure(header, cards, () => "outgoing", "Outgoing links"),
+		));
 		this.createdGroupEl = panelEl.createDiv({ cls: "better-backlinks-group" });
 		this.createdGroupEl.hide();
 		const createdHeaderEl = this.createdGroupEl.createDiv({ cls: "better-backlinks-header" });
@@ -171,6 +179,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.target = file;
 		this.syncGroupCollapsed();
 		this.linkedSources = [];
+		this.outgoingSources = [];
 		this.createdSources = [];
 		this.taskSources = [];
 		this.taskToken++;
@@ -190,6 +199,9 @@ export class BacklinksPanel extends Component implements HoverParent {
 			includeTitleMatches,
 		});
 		this.linkedSources = sources;
+		this.outgoingSources = this.plugin.settings.showOutgoingLinks
+			? findOutgoingLinks(this.app, target, { excluded, includePropertyLinks })
+			: [];
 		const period = this.plugin.periodFor(target);
 		this.createdUnit = period?.unit ?? "day";
 		this.createdTitleEl.setText(this.createdUnit === "week" ? "Created this week" : "Created on this day");
@@ -265,13 +277,15 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.sortEl.setAttr("aria-label", `Sort: ${sortLabel(this.plugin.getSort(target.path))}`);
 		this.syncGroupCollapsed();
 
-		const shown = linked.length > 0 || unlinked.length > 0 || created.length > 0 || tasks.length > 0;
+		const shown = linked.length > 0 || unlinked.length > 0 || created.length > 0 || tasks.length > 0 || this.outgoingSources.length > 0;
 		if (!shown) {
 			this.clearCards();
 			this.host.onRender(false);
 			return;
 		}
 		const { expandUpTo } = this.plugin.settings;
+		// Forward links stay separate, even when incoming groups are combined.
+		this.outgoingGroup.render(target.path, this.outgoingSources, this.plugin.getSort(target.path));
 
 		this.tasksGroupEl.toggle(tasks.length > 0);
 		this.tasksDisclosure.setAvailable(tasks.length > 0);
@@ -282,7 +296,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 			// One list, one card per note, in the note's sort order.
 			const all = combineSources(linked, created, unlinked).sort(compare);
 			this.backlinksDisclosure.setAvailable(all.length > 0);
-			this.countEl.show();
+			this.countEl.toggle(all.length > 0);
 			this.countEl.setText(plural(all.length, "note"));
 			// Unlinked mentions are suggestions, so a card that's only that starts collapsed.
 			const unlinkedOnly = (s: BacklinkSource) => s.kind === "unlinked" && !s.created;
@@ -439,6 +453,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.unlinkedCards.clear();
 		this.tasksCardsEl.empty();
 		this.cardsEl.empty();
+		this.outgoingGroup.clear();
 		this.createdCardsEl.empty();
 		this.unlinkedCardsEl.empty();
 	}
