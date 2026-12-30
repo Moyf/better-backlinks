@@ -22,7 +22,7 @@ Each card shows how many times the note links here and when it was last modified
 
 ### Outgoing links
 
-Turn on **Show outgoing links** to list the existing notes this note links to, in a separate group below the backlinks in the footer and sidebar. Each destination gets one compact row with its reference count and date, sorted with the note's existing sort menu. Click its title to open the destination note; Cmd/Ctrl-click opens another tab, and the usual Page Preview works on hover. Aliases and different headings or blocks in the same note share a row, which opens the note itself.
+Turn on **Show outgoing links** to list the existing notes this note links to, in a separate group below the backlinks in the footer and sidebar. Click the Outgoing links heading to collapse the group independently of Backlinks; its state follows the note across both surfaces. Each destination gets one compact row with its reference count and date, sorted with the note's existing sort menu. Click its title to open the destination note; Cmd/Ctrl-click opens another tab, and the usual Page Preview works on hover. Aliases and different headings or blocks in the same note share a row, which opens the note itself.
 
 Resolved Markdown links and Markdown note embeds count. Property links follow **Include links in properties**. Self-links, links inside code, missing notes, attachments, external links and excluded destinations do not appear. The group is hidden when empty, is off by default, and stays separate in the combined list so forward links are not mistaken for backlinks.
 
@@ -85,7 +85,7 @@ Everything is also available in a sidebar, like Obsidian's own Backlinks pane. O
 
 ![The Better Backlinks sidebar next to a note, with compact cards showing property links, a paragraph and a task list](images/sidebar.png)
 
-The sidebar shows the note you're working in and follows you as you switch notes. It works with the bottom section on or off, so you can use either or both. Collapsed cards and sort order are shared between the two.
+The sidebar shows the note you're working in and follows you as you switch notes. It works with the bottom section on or off, so you can use either or both. Collapsed groups, collapsed cards and sort order are shared between the two.
 
 ### On mobile
 
@@ -99,6 +99,7 @@ Everything takes its colours and fonts from your theme, in light and dark mode.
 - **Click a highlighted link** to jump to that exact spot in the source note. The link is selected and briefly flashes so you can find it.
 - **Click a highlighted property link** to open the source note with that property flashing.
 - **Tick a checkbox** in an excerpt to update the task in the source note. Apart from **Link** on unlinked mentions, this is the only change the plugin makes to your notes.
+- **Click a group heading** to collapse or expand its entire list while keeping the count visible. Each note remembers its group states independently of individual cards.
 - **Click a card's header** to collapse or expand it, or use **Collapse all / Expand all** in the Backlinks header for every card in the note: tasks, backlinks, notes created that day or week, and unlinked mentions. Each card remembers its state for the note you're viewing.
 - **Hover a title or link** while holding Cmd/Ctrl to see a Page Preview popover. You can change whether the modifier is needed under **Settings → Core plugins → Page preview → Better Backlinks**.
 

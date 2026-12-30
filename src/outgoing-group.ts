@@ -2,6 +2,7 @@
 // backlink excerpts: the text around a link lives in the current note.
 import { Component, Keymap, type App, type HoverParent, type TFile } from "obsidian";
 import { formatAge, plural } from "./format";
+import type { GroupDisclosure } from "./group-disclosure";
 import type { OutgoingLink } from "./outgoing-links";
 import { compareBy, type SortOrder } from "./sort";
 
@@ -16,8 +17,7 @@ interface OutgoingRow {
 export class OutgoingLinksGroup extends Component {
 	readonly el: HTMLElement;
 	readonly headerEl: HTMLElement;
-	readonly titleEl: HTMLElement;
-	readonly countEl: HTMLElement;
+	private readonly disclosure: GroupDisclosure;
 	readonly cardsEl: HTMLElement;
 	private readonly rows = new Map<string, OutgoingRow>();
 	private sourcePath: string | null = null;
@@ -27,14 +27,15 @@ export class OutgoingLinksGroup extends Component {
 		private readonly app: App,
 		private readonly hoverParent: HoverParent,
 		private readonly hoverSource: string,
+		createDisclosure: (header: HTMLElement, cards: HTMLElement) => GroupDisclosure,
 	) {
 		super();
 		this.el = parent.createDiv({ cls: "better-backlinks-group better-backlinks-outgoing" });
 		this.el.hide();
 		this.headerEl = this.el.createDiv({ cls: "better-backlinks-header" });
-		this.titleEl = this.headerEl.createDiv({ cls: "better-backlinks-title", text: "Outgoing links" });
-		this.countEl = this.headerEl.createDiv({ cls: "better-backlinks-count" });
 		this.cardsEl = this.el.createDiv({ cls: "better-backlinks-cards" });
+		this.disclosure = createDisclosure(this.headerEl, this.cardsEl);
+		this.disclosure.setAvailable(false);
 	}
 
 	override onload() {
@@ -70,7 +71,8 @@ export class OutgoingLinksGroup extends Component {
 			: undefined;
 		this.sourcePath = sourcePath;
 		this.el.toggle(links.length > 0);
-		this.countEl.setText(plural(links.length, "note"));
+		this.disclosure.setAvailable(links.length > 0);
+		this.disclosure.countEl.setText(plural(links.length, "note"));
 
 		const seen = new Set<string>();
 		for (const [index, link] of [...links].sort(compareBy(order)).entries()) {
@@ -107,6 +109,7 @@ export class OutgoingLinksGroup extends Component {
 
 	clear() {
 		this.sourcePath = null;
+		this.disclosure.setAvailable(false);
 		this.el.hide();
 		this.cardsEl.empty();
 		this.rows.clear();

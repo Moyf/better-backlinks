@@ -1,8 +1,9 @@
-import { debounce, MarkdownView, normalizePath, Plugin, TFile } from "obsidian";
+import { debounce, MarkdownView, normalizePath, Plugin, TFile, TFolder } from "obsidian";
 import { obsidianMoment } from "./backlink-index";
 import { coreBacklinksInDocument } from "./core-backlinks";
 import { CoreBacklinksModal } from "./core-notice";
 import { renameInList, type Exclusions } from "./exclusions";
+import { GroupCollapseState, type GroupCollapseId } from "./group-collapse-state";
 import {
 	DEFAULT_DAILY_FORMAT,
 	DEFAULT_WEEKLY_FORMAT,
@@ -24,6 +25,8 @@ interface PluginData {
 	settings: BetterBacklinksSettings;
 	/** Collapse state per card, keyed by `collapseKey(current note, source note)`. */
 	collapsed: Record<string, boolean>;
+	/** Collapsed section headers, separate from individual cards. */
+	collapsedGroups: Record<string, true>;
 	/** Sort order chosen for a note from its sort menu, by note path; absent means the default. */
 	sortOrders: Record<string, SortOrder>;
 	coreBacklinksChecked: boolean;
@@ -36,6 +39,7 @@ const collapseKey = (target: string, source: string) => `${target}\n${source}`;
 export default class BetterBacklinksPlugin extends Plugin {
 	override settings: BetterBacklinksSettings = { ...DEFAULT_SETTINGS };
 	private collapsed: Record<string, boolean> = {};
+	private collapsedGroups = new GroupCollapseState();
 	private sortOrders: Record<string, SortOrder> = {};
 	private coreBacklinksChecked = false;
 	private readonly sections = new Map<MarkdownView, BacklinksSection>();
@@ -58,6 +62,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 		const data = ((await this.loadData()) as Partial<PluginData> | null) ?? {};
 		this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
 		this.collapsed = data.collapsed ?? {};
+		this.collapsedGroups = new GroupCollapseState(data.collapsedGroups);
 		this.sortOrders = Object.fromEntries(
 			Object.entries(data.sortOrders ?? {}).filter((entry): entry is [string, SortOrder] => isSortOrder(entry[1])),
 		);
@@ -105,6 +110,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 			this.registerEvent(vault.on("create", () => this.refreshAll()));
 			this.registerEvent(
 				vault.on("delete", (file) => {
+					if (this.collapsedGroups.prune((path) => path !== file.path && this.app.vault.getFileByPath(path) !== null)) this.saveSoon();
 					for (const panel of this.panels()) panel.forgetUnlinked(file.path);
 					this.refreshAll();
 				}),
@@ -112,6 +118,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 			this.registerEvent(
 				vault.on("rename", (file, oldPath) => {
 					if (file instanceof TFile) this.renameSavedState(oldPath, file.path);
+					else if (file instanceof TFolder && this.collapsedGroups.renameFolder(oldPath, file.path)) this.saveSoon();
 					this.renameExclusions(oldPath, file.path);
 					for (const panel of this.panels()) {
 						panel.forgetUnlinked(oldPath);
@@ -263,6 +270,17 @@ export default class BetterBacklinksPlugin extends Plugin {
 		}
 	}
 
+	getGroupCollapsed(target: string, group: GroupCollapseId): boolean {
+		return this.collapsedGroups.get(target, group);
+	}
+
+	setGroupCollapsed(target: string, group: GroupCollapseId, collapsed: boolean) {
+		if (!this.collapsedGroups.set(target, group, collapsed)) return;
+		this.saveSoon();
+		for (const panel of this.panels()) {
+			if (panel.getTarget()?.path === target) panel.syncGroupCollapsed();
+		}
+	}
 	/** Every open backlinks panel: one per note's bottom section, one per sidebar view. */
 	private panels(): BacklinksPanel[] {
 		return [...[...this.sections.values()].map((s) => s.panel), ...this.sidebarViews().map((v) => v.panel)];
@@ -317,6 +335,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 		const data: PluginData = {
 			settings: this.settings,
 			collapsed: this.collapsed,
+			collapsedGroups: this.collapsedGroups.toJSON(),
 			sortOrders: this.sortOrders,
 			coreBacklinksChecked: this.coreBacklinksChecked,
 		};
@@ -325,7 +344,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 
 	private pruneSavedState() {
 		const exists = (path: string) => this.app.vault.getFileByPath(path) !== null;
-		let changed = false;
+		let changed = this.collapsedGroups.prune(exists);
 		for (const key of Object.keys(this.collapsed)) {
 			const [target = "", source = ""] = key.split("\n");
 			if (exists(target) && exists(source)) continue;
@@ -341,7 +360,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 	}
 
 	private renameSavedState(oldPath: string, newPath: string) {
-		let changed = false;
+		let changed = this.collapsedGroups.rename(oldPath, newPath);
 		for (const [key, value] of Object.entries(this.collapsed)) {
 			const [target = "", source = "", ...rest] = key.split("\n");
 			if (target !== oldPath && source !== oldPath) continue;

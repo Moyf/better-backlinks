@@ -31,7 +31,7 @@ export function setIcon(el, name){el.textContent=name==="chevron-right"?"›":na
 
 const { outputFiles } = await build({
 	stdin: {
-		contents: 'import {BacklinksPanel} from "./src/panel.ts"; import {DEFAULT_SETTINGS} from "./src/settings.ts"; window.fixture={BacklinksPanel,DEFAULT_SETTINGS};',
+		contents: 'import {BacklinksPanel} from "./src/panel.ts"; import {DEFAULT_SETTINGS} from "./src/settings.ts"; import {GroupCollapseState} from "./src/group-collapse-state.ts"; window.fixture={BacklinksPanel,DEFAULT_SETTINGS,GroupCollapseState};',
 		resolveDir: process.cwd(),
 	},
 	format: "iife",
@@ -111,7 +111,7 @@ try {
 		window.createDiv = (opts = {}) => {
 			const parent = document.createElement("div"); return make(parent, "div", opts);
 		};
-		const { BacklinksPanel, DEFAULT_SETTINGS } = window.fixture;
+		const { BacklinksPanel, DEFAULT_SETTINGS, GroupCollapseState } = window.fixture;
 		const now = Date.now();
 		const file = (path, age = 0) => ({ path, basename: path.split("/").at(-1).replace(/\.md$/, ""), extension: "md",
 			stat: { mtime: now-age, ctime: now-age*2 } });
@@ -149,14 +149,20 @@ try {
 				trigger:(event,args)=>hovers.push({event,linktext:args.linktext,sourcePath:args.sourcePath}),
 			},
 		};
+		let groupState = new GroupCollapseState();
+		const panels=[];
+		const cardWrites=[];
 		const plugin={
 			app, settings:{...DEFAULT_SETTINGS,includeTitleMatches:false,showUnlinkedMentions:false,expandUpTo:0},
 			order:"name-asc", exclusions:()=>({folders:[],notes:[]}), periodFor:()=>null,
 			getSort(){return this.order;}, getCollapsed:()=>undefined,
+			getGroupCollapsed:(target,id)=>groupState.get(target,id),
+			setGroupCollapsed(target,id,collapsed){groupState.set(target,id,collapsed);for(const panel of panels)if(panel.getTarget()?.path===target)panel.syncGroupCollapsed();},
+			setCollapsed(target,cards){cardWrites.push({target,cards});},
 		};
 		const makePanel = id => {
 			const panel = new BacklinksPanel(plugin,{isLive:()=>true,onRender:value=>shown.push({id,value})});
-			document.querySelector("#"+id).append(panel.el); panel.load(); return panel;
+			document.querySelector("#"+id).append(panel.el); panel.load();panels.push(panel); return panel;
 		};
 		const footer=makePanel("footer"), side=makePanel("side");
 		footer.setTarget(source);footer.refresh();side.setTarget(source);side.refresh();
@@ -170,6 +176,32 @@ try {
 		assertEq(titles(footer),wanted,"footer destinations");
 		assertEq(titles(side),wanted,"sidebar destinations");
 		assertEq(group(footer).querySelector(".better-backlinks-count").textContent,"4 notes","unique count");
+		const disclosure = panel => group(panel).querySelector(".better-backlinks-group-toggle");
+		const cards = panel => group(panel).querySelector(".better-backlinks-cards");
+		assertEq(disclosure(footer).getAttribute("aria-expanded"),"true","outgoing disclosure expanded by default");
+		const initialRows = [...cards(footer).children];
+		disclosure(footer).click();
+		assertEq([cards(footer).hidden,cards(side).hidden],[true,true],"outgoing collapse synced across surfaces");
+		assertEq([...cards(footer).children].every((row,i)=>row===initialRows[i]),true,"collapse preserves rows");
+		assertEq(groupState.get(source.path,"backlinks"),false,"incoming state independent");
+		assertEq(cardWrites.length,0,"no card state writes");
+		footer.refresh();side.refresh();
+		assertEq([cards(footer).hidden,cards(side).hidden],[true,true],"metadata refresh retains collapsed group");
+		groupState=new GroupCollapseState(groupState.toJSON());footer.syncGroupCollapsed();side.syncGroupCollapsed();
+		assertEq(cards(footer).hidden,true,"persisted state rehydration");
+		plugin.settings.showOutgoingLinks=false;footer.rerender();side.rerender();
+		assertEq(group(footer).hidden,true,"setting disabled while collapsed");
+		plugin.settings.showOutgoingLinks=true;footer.rerender();side.rerender();
+		assertEq([cards(footer).hidden,cards(side).hidden],[true,true],"setting reenabled restores collapsed state");
+		footer.el.querySelector(".better-backlinks-toggle-all").click();
+		assertEq(cards(footer).hidden,true,"card-wide toggle does not expand group");
+		assertEq(cardWrites.length,1,"card-wide toggle writes only card state");
+		disclosure(side).click();
+		assertEq([cards(footer).hidden,cards(side).hidden],[false,false],"peer expansion");
+		const focusedOutgoing=group(footer).querySelector("a");focusedOutgoing.focus();
+		disclosure(side).click();
+		assertEq(document.activeElement===disclosure(footer),true,"peer collapse moves descendant focus to its own header");
+		disclosure(side).click();
 		const designAnchor=group(footer).querySelector("a");
 		assertEq(designAnchor.closest(".better-backlinks-card").querySelector(".better-backlinks-card-meta").textContent.startsWith("2 links"),true,"duplicate count");
 		designAnchor.focus();footer.refresh();
@@ -193,6 +225,7 @@ try {
 		mainCache.links.unshift(ref("Design notes"),ref("Design notes#Overview"));footer.refresh();
 		const restored=group(footer).querySelector("a");restored.focus();plugin.settings.showOutgoingLinks=false;footer.rerender();
 		assertEq(group(footer).hidden,true,"hidden outgoing group");
+		assertEq(disclosure(footer).disabled,true,"disabled setting disables disclosure");
 		assertEq(restored.getClientRects().length,0,"hidden anchor not focusable");
 		plugin.settings.showOutgoingLinks=true;footer.rerender();
 		design.stat.mtime=now-3600000;
@@ -206,6 +239,20 @@ try {
 		footer.setTarget(alternate);footer.refresh();
 		assertEq(titles(footer),["Other"],"outgoing-only note displays");
 		assertEq(shown.filter(x=>x.id==="footer").at(-1).value,true,"outgoing-only host visible");
+		const backlinkBadge = panel => [...panel.el.querySelectorAll(".better-backlinks-group-toggle")].find(b=>b.querySelector(".better-backlinks-title")?.textContent==="Backlinks").querySelector(".better-backlinks-count");
+		assertEq(backlinkBadge(footer).hidden,true,"combined outgoing-only hides empty incoming badge");
+		plugin.settings.combineGroups=false;footer.rerender();
+		assertEq(backlinkBadge(footer).hidden,true,"separate outgoing-only hides empty incoming badge");
+		assertEq(footer.el.querySelector(".better-backlinks-sort").getClientRects().length>0,true,"outgoing-only retains sort control");
+		assertEq(footer.el.querySelector(".better-backlinks-toggle-all").hidden,true,"outgoing-only no card-wide toggle");
+		disclosure(footer).click();
+		assertEq(cards(footer).hidden,true,"outgoing-only collapse");
+		assertEq(cards(side).hidden,false,"different target state not affected");
+		footer.setTarget(source);footer.refresh();
+		assertEq(cards(footer).hidden,false,"new note independent of outgoing-only collapse");
+		footer.setTarget(alternate);footer.refresh();
+		assertEq(cards(footer).hidden,true,"return to note restores outgoing collapse");
+		disclosure(footer).click();
 		assertEq(titles(side),wanted,"independent sidebar note");
 		const stale=group(footer).querySelector("a");
 		files.delete(other.path);
@@ -215,6 +262,7 @@ try {
 		footer.refresh();
 		assertEq(shown.filter(x=>x.id==="footer").at(-1).value,false,"nothing to show");
 		assertEq(group(footer).hidden,true,"empty group hidden");
+		assertEq(disclosure(footer).disabled,true,"empty disclosure disabled");
 		files.set(other.path,other);
 		plugin.settings.combineGroups=false;
 		footer.setTarget(source);footer.refresh();
@@ -223,11 +271,16 @@ try {
 		mainCache.links.pop();footer.refresh();
 		assertEq(titles(footer),wanted,"metadata removal");
 		assertEq([reads,scans],[0,0],"no vault scan or text IO");
-		window.outgoingDemo={ footer,side,nav,hovers,group,source,titles };
+		window.outgoingDemo={ footer,side,nav,hovers,group,source,titles,disclosure,cards };
 		return { checks, destinationCount:wanted.length };
 	});
 	assert.ok(initial.checks >= 17);
 	assert.equal(initial.destinationCount, 4);
+	await page.locator("#footer .better-backlinks-outgoing .better-backlinks-group-toggle").focus();
+	await page.keyboard.press("Space");
+	assert.equal(await page.evaluate(() => window.outgoingDemo.cards(window.outgoingDemo.side).hidden),true,"keyboard Space collapses both surfaces");
+	await page.keyboard.press("Enter");
+	assert.equal(await page.evaluate(() => window.outgoingDemo.cards(window.outgoingDemo.side).hidden),false,"keyboard Enter expands both surfaces");
 	await page.locator("#footer .better-backlinks-outgoing a").first().focus();
 	const count = await page.evaluate(() => window.outgoingDemo.nav.length);
 	await page.keyboard.press("Enter");
@@ -235,7 +288,7 @@ try {
 	assert.deepEqual(errors, []);
 	await page.evaluate(() => document.activeElement?.blur());
 	if (process.env.OUTGOING_SCREENSHOT) await page.screenshot({ path: process.env.OUTGOING_SCREENSHOT });
-	console.log("Outgoing panel: "+(initial.checks+3)+" mock Obsidian / real Chromium integration assertions passed (including keyboard navigation).");
+	console.log("Outgoing panel: "+(initial.checks+5)+" mock Obsidian / real Chromium integration assertions passed (including keyboard navigation).");
 } finally {
 	await browser.close();
 }

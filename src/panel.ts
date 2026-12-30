@@ -32,6 +32,8 @@ import type BetterBacklinksPlugin from "./main";
 import { openMention, openProperty } from "./navigate";
 import { propertyRows } from "./properties";
 import { combineSources } from "./combine";
+import { GroupDisclosure } from "./group-disclosure";
+import type { GroupCollapseId } from "./group-collapse-state";
 import { compareBy, SORT_ORDERS, sortLabel } from "./sort";
 import { findOutgoingLinks, type OutgoingLink } from "./outgoing-links";
 import { OutgoingLinksGroup } from "./outgoing-group";
@@ -58,6 +60,11 @@ export class BacklinksPanel extends Component implements HoverParent {
 	private readonly cards = new Map<string, Card>();
 	private readonly outgoingGroup: OutgoingLinksGroup;
 	private outgoingSources: OutgoingLink[] = [];
+	private readonly groupDisclosures: { disclosure: GroupDisclosure; id: () => GroupCollapseId }[] = [];
+	private readonly tasksDisclosure: GroupDisclosure;
+	private readonly backlinksDisclosure: GroupDisclosure;
+	private readonly createdDisclosure: GroupDisclosure;
+	private readonly unlinkedDisclosure: GroupDisclosure;
 	private readonly tasksGroupEl: HTMLElement;
 	private readonly tasksCountEl: HTMLElement;
 	private readonly tasksCardsEl: HTMLElement;
@@ -96,31 +103,51 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.tasksGroupEl = panelEl.createDiv({ cls: "better-backlinks-group better-backlinks-tasks" });
 		this.tasksGroupEl.hide();
 		const tasksHeaderEl = this.tasksGroupEl.createDiv({ cls: "better-backlinks-header" });
-		tasksHeaderEl.createDiv({ cls: "better-backlinks-title", text: "Tasks" });
-		this.tasksCountEl = tasksHeaderEl.createDiv({ cls: "better-backlinks-count" });
 		this.tasksCardsEl = this.tasksGroupEl.createDiv({ cls: "better-backlinks-cards" });
+		this.tasksDisclosure = this.addGroupDisclosure(tasksHeaderEl, this.tasksCardsEl, () => "tasks", "Tasks");
+		this.tasksCountEl = this.tasksDisclosure.countEl;
 		const headerEl = panelEl.createDiv({ cls: "better-backlinks-header" });
-		headerEl.createDiv({ cls: "better-backlinks-title", text: "Backlinks" });
-		this.countEl = headerEl.createDiv({ cls: "better-backlinks-count" });
 		this.sortEl = headerEl.createDiv({ cls: "better-backlinks-sort clickable-icon", attr: { role: "button", tabindex: "0" } });
 		setIcon(this.sortEl, "arrow-up-narrow-wide");
 		this.toggleAllEl = headerEl.createEl("button", { cls: "better-backlinks-toggle-all" });
 		this.cardsEl = panelEl.createDiv({ cls: "better-backlinks-cards" });
-		this.outgoingGroup = this.addChild(new OutgoingLinksGroup(panelEl, this.app, this, HOVER_SOURCE));
+		this.backlinksDisclosure = this.addGroupDisclosure(headerEl, this.cardsEl, () => this.combined ? "combined" : "backlinks", "Backlinks");
+		this.countEl = this.backlinksDisclosure.countEl;
+		this.outgoingGroup = this.addChild(new OutgoingLinksGroup(
+			panelEl, this.app, this, HOVER_SOURCE,
+			(header, cards) => this.addGroupDisclosure(header, cards, () => "outgoing", "Outgoing links"),
+		));
 		this.createdGroupEl = panelEl.createDiv({ cls: "better-backlinks-group" });
 		this.createdGroupEl.hide();
 		const createdHeaderEl = this.createdGroupEl.createDiv({ cls: "better-backlinks-header" });
-		this.createdTitleEl = createdHeaderEl.createDiv({ cls: "better-backlinks-title", text: "Created on this day" });
-		this.createdCountEl = createdHeaderEl.createDiv({ cls: "better-backlinks-count" });
 		this.createdCardsEl = this.createdGroupEl.createDiv({ cls: "better-backlinks-cards" });
+		this.createdDisclosure = this.addGroupDisclosure(createdHeaderEl, this.createdCardsEl, () => this.createdUnit === "week" ? "created-week" : "created-day", "Created on this day");
+		this.createdTitleEl = this.createdDisclosure.titleEl;
+		this.createdCountEl = this.createdDisclosure.countEl;
 		this.unlinkedGroupEl = panelEl.createDiv({ cls: "better-backlinks-group" });
 		this.unlinkedGroupEl.hide();
 		const groupHeaderEl = this.unlinkedGroupEl.createDiv({ cls: "better-backlinks-header" });
-		groupHeaderEl.createDiv({ cls: "better-backlinks-title", text: "Unlinked mentions" });
-		this.unlinkedCountEl = groupHeaderEl.createDiv({ cls: "better-backlinks-count" });
 		this.unlinkedCardsEl = this.unlinkedGroupEl.createDiv({ cls: "better-backlinks-cards" });
+		this.unlinkedDisclosure = this.addGroupDisclosure(groupHeaderEl, this.unlinkedCardsEl, () => "unlinked", "Unlinked mentions");
+		this.unlinkedCountEl = this.unlinkedDisclosure.countEl;
 	}
 
+	private addGroupDisclosure(header: HTMLElement, cards: HTMLElement, id: () => GroupCollapseId, title: string): GroupDisclosure {
+		const disclosure = this.addChild(new GroupDisclosure(header, cards, title, (collapsed) => {
+			if (!this.target) return;
+			disclosure.setCollapsed(collapsed);
+			this.plugin.setGroupCollapsed(this.target.path, id(), collapsed);
+		}));
+		this.groupDisclosures.push({ disclosure, id });
+		return disclosure;
+	}
+
+	/** Section state is independent of each card's expanded state. */
+	syncGroupCollapsed() {
+		for (const { disclosure, id } of this.groupDisclosures) {
+			disclosure.setCollapsed(this.target ? this.plugin.getGroupCollapsed(this.target.path, id()) : false);
+		}
+	}
 	get app() {
 		return this.plugin.app;
 	}
@@ -150,6 +177,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		if (file === this.target) return;
 		this.clearCards();
 		this.target = file;
+		this.syncGroupCollapsed();
 		this.linkedSources = [];
 		this.outgoingSources = [];
 		this.createdSources = [];
@@ -247,6 +275,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		const created = [...this.createdSources].sort(compare);
 		const tasks = [...this.taskSources].sort(compare);
 		this.sortEl.setAttr("aria-label", `Sort: ${sortLabel(this.plugin.getSort(target.path))}`);
+		this.syncGroupCollapsed();
 
 		const shown = linked.length > 0 || unlinked.length > 0 || created.length > 0 || tasks.length > 0 || this.outgoingSources.length > 0;
 		if (!shown) {
@@ -259,13 +288,15 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.outgoingGroup.render(target.path, this.outgoingSources, this.plugin.getSort(target.path));
 
 		this.tasksGroupEl.toggle(tasks.length > 0);
+		this.tasksDisclosure.setAvailable(tasks.length > 0);
 		this.tasksCountEl.setText(plural(tasks.reduce((n, s) => n + (s.taskCount ?? 0), 0), "task"));
 		this.syncCards(this.taskCards, this.tasksCardsEl, tasks, () => tasks.length <= expandUpTo);
 
 		if (this.combined) {
 			// One list, one card per note, in the note's sort order.
 			const all = combineSources(linked, created, unlinked).sort(compare);
-			this.countEl.show();
+			this.backlinksDisclosure.setAvailable(all.length > 0);
+			this.countEl.toggle(all.length > 0);
 			this.countEl.setText(plural(all.length, "note"));
 			// Unlinked mentions are suggestions, so a card that's only that starts collapsed.
 			const unlinkedOnly = (s: BacklinkSource) => s.kind === "unlinked" && !s.created;
@@ -279,15 +310,18 @@ export class BacklinksPanel extends Component implements HoverParent {
 			return;
 		}
 
+		this.backlinksDisclosure.setAvailable(linked.length > 0);
 		this.countEl.toggle(linked.length > 0);
 		this.countEl.setText(plural(linked.length, "note"));
 		this.syncCards(this.cards, this.cardsEl, linked, () => linked.length <= expandUpTo);
 
 		this.createdGroupEl.toggle(created.length > 0);
+		this.createdDisclosure.setAvailable(created.length > 0);
 		this.createdCountEl.setText(plural(created.length, "note"));
 		this.syncCards(this.createdCards, this.createdCardsEl, created, () => created.length <= expandUpTo);
 
 		this.unlinkedGroupEl.toggle(unlinked.length > 0);
+		this.unlinkedDisclosure.setAvailable(unlinked.length > 0);
 		this.unlinkedCountEl.setText(plural(unlinked.length, "note"));
 		// Unlinked mentions are suggestions, so their cards start collapsed.
 		this.syncCards(this.unlinkedCards, this.unlinkedCardsEl, unlinked, () => false);
