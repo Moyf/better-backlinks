@@ -92,6 +92,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 	private scanKey = "";
 	private scanToken = 0;
 	private target: TFile | null = null;
+	private refreshedAt = -1;
 
 	constructor(
 		readonly plugin: BetterBacklinksPlugin,
@@ -177,6 +178,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 		if (file === this.target) return;
 		this.clearCards();
 		this.target = file;
+		this.refreshedAt = -1;
 		this.syncGroupCollapsed();
 		this.linkedSources = [];
 		this.outgoingSources = [];
@@ -185,7 +187,11 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.taskToken++;
 	}
 
-	/** Recomputes the backlinks; only cards whose source changed are re-rendered. */
+	/** Reuse results across layout events until the target or vault changes. */
+	refreshIfNeeded() {
+		if (this.refreshedAt !== this.plugin.revision) this.refresh();
+	}
+
 	refresh() {
 		const target = this.target;
 		if (!target || !this.host.isLive()) return;
@@ -197,7 +203,7 @@ export class BacklinksPanel extends Component implements HoverParent {
 			excluded,
 			includePropertyLinks,
 			includeTitleMatches,
-		});
+		}, this.plugin.index);
 		this.linkedSources = sources;
 		this.outgoingSources = this.plugin.settings.showOutgoingLinks
 			? findOutgoingLinks(this.app, target, { excluded, includePropertyLinks })
@@ -206,11 +212,12 @@ export class BacklinksPanel extends Component implements HoverParent {
 		this.createdUnit = period?.unit ?? "day";
 		this.createdTitleEl.setText(this.createdUnit === "week" ? "Created this week" : "Created on this day");
 		this.createdSources = period
-			? findCreatedIn(this.app, target, period.range, this.plugin.settings.createdProperty.trim(), excluded)
+			? findCreatedIn(this.app, target, period.range, this.plugin.settings.createdProperty.trim(), excluded, this.plugin.index)
 			: [];
 		this.startUnlinkedScan(target);
 		void this.loadTasks(target, sources);
 		this.render();
+		this.refreshedAt = this.plugin.revision;
 	}
 
 	/** Finds the related tasks among the backlinks, then renders them. */

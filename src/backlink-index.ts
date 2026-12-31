@@ -61,13 +61,100 @@ export function mentionCount(source: BacklinkSource): number {
 	return source.mentions.length + source.propertyMentions.length;
 }
 
+// UTC buckets are only a lookup aid. Exact local day/week boundaries are
+// checked by findCreatedIn, including weeks spanning daylight saving changes.
+const bucket = (time: number) => Math.floor(time / 86_400_000);
+
+/** Shared by the plugin's sections and sidebars, populated only on demand. */
+export class VaultIndex {
+	private readonly titles = new Map<string, Map<TFile, TitleMatch>>();
+	private readonly dates = new Map<number, Map<TFile, CreatedAt>>();
+	private readonly days = new Map<TFile, number>();
+	private ready = false;
+	private property = "";
+	private readonly dirty = new Set<TFile>();
+
+	constructor(private readonly app: App) {}
+
+	reset() {
+		this.titles.clear();
+		this.dates.clear();
+		this.days.clear();
+		this.ready = false;
+		this.dirty.clear();
+	}
+
+	structureChanged(file: TFile, deleted = false) {
+		this.titles.clear();
+		this.dirty.delete(file);
+		this.removeDate(file);
+		if (!deleted) this.changed(file);
+	}
+
+	private removeDate(file: TFile) {
+		const old = this.days.get(file);
+		if (old === undefined) return;
+		const entries = this.dates.get(old);
+		entries?.delete(file);
+		if (!entries?.size) this.dates.delete(old);
+		this.days.delete(file);
+	}
+
+	changed(file: TFile) {
+		if (this.ready && file.extension === "md") this.dirty.add(file);
+	}
+
+	matches(name: string) {
+		const cached = this.titles.get(name);
+		if (cached) return cached;
+		const match = titleMatcher(name);
+		const found = new Map<TFile, TitleMatch>();
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const result = match(file.basename);
+			if (result) found.set(file, result);
+		}
+		// Bound memory even when a workspace cycles through many different notes.
+		if (this.titles.size >= 32) {
+			const first = this.titles.keys().next();
+			if (!first.done) this.titles.delete(first.value);
+		}
+		this.titles.set(name, found);
+		return found;
+	}
+
+	*created(property: string, period: Period) {
+		if (!this.ready || this.property !== property) {
+			this.dates.clear();
+			this.days.clear();
+			for (const file of this.app.vault.getMarkdownFiles()) this.dirty.add(file);
+			this.property = property;
+			this.ready = true;
+		}
+		for (const file of this.dirty) {
+			this.removeDate(file);
+			const metadata = this.app.metadataCache.getFileCache(file);
+			const date = createdAt(metadata?.frontmatter, property, file.stat.ctime, obsidianMoment);
+			const day = bucket(date.time);
+			const entries = this.dates.get(day) ?? new Map<TFile, CreatedAt>();
+			entries.set(file, date);
+			this.dates.set(day, entries);
+			this.days.set(file, day);
+		}
+		this.dirty.clear();
+		for (let day = bucket(period.start); day <= bucket(period.end - 1); day++) {
+			const entries = this.dates.get(day);
+			if (entries) yield* entries;
+		}
+	}
+}
+
 /**
  * All notes with at least one resolved link to `target`, plus (when enabled)
  * notes whose title contains its name, in no particular order (the view sorts
  * them). Synchronous and cheap: it reads only the metadata cache and file
  * names, so the header can render before any file is read.
  */
-export function findBacklinkSources(app: App, target: TFile, options: FindOptions): BacklinkSource[] {
+export function findBacklinkSources(app: App, target: TFile, options: FindOptions, index = new VaultIndex(app)): BacklinkSource[] {
 	if (target.extension !== "md") return [];
 
 	const sources: BacklinkSource[] = [];
@@ -85,13 +172,9 @@ export function findBacklinkSources(app: App, target: TFile, options: FindOption
 	if (options.includeTitleMatches) {
 		// A note that links here already has a card; a title match only adds the rest.
 		const linked = new Set(sources.map((s) => s.file.path));
-		const match = titleMatcher(target.basename);
-		for (const file of app.vault.getMarkdownFiles()) {
+		for (const [file, titleMatch] of index.matches(target.basename)) {
 			if (file === target || linked.has(file.path) || isExcluded(file.path, options.excluded)) continue;
-			const titleMatch = match(file.basename);
-			if (titleMatch) {
-				sources.push({ kind: "linked", file, mentions: [], targetEmbeds: [], propertyMentions: [], titleMatch });
-			}
+			sources.push({ kind: "linked", file, mentions: [], targetEmbeds: [], propertyMentions: [], titleMatch });
 		}
 	}
 
@@ -137,12 +220,11 @@ export function findCreatedIn(
 	period: Period,
 	property: string,
 	excluded: Exclusions,
+	index = new VaultIndex(app),
 ): BacklinkSource[] {
 	const sources: BacklinkSource[] = [];
-	for (const file of app.vault.getMarkdownFiles()) {
+	for (const [file, created] of index.created(property, period)) {
 		if (file === target || isExcluded(file.path, excluded)) continue;
-		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-		const created = createdAt(frontmatter, property, file.stat.ctime, obsidianMoment);
 		if (created.time < period.start || created.time >= period.end) continue;
 		sources.push({
 			kind: "created",

@@ -1,5 +1,5 @@
 import { debounce, MarkdownView, normalizePath, Plugin, TFile, TFolder } from "obsidian";
-import { obsidianMoment } from "./backlink-index";
+import { obsidianMoment, VaultIndex } from "./backlink-index";
 import { coreBacklinksInDocument } from "./core-backlinks";
 import { CoreBacklinksModal } from "./core-notice";
 import { renameInList, type Exclusions } from "./exclusions";
@@ -49,9 +49,23 @@ export default class BetterBacklinksPlugin extends Plugin {
 	periodicNotesWeekly: PeriodicNoteConfig | null = null;
 	private settingTab: BetterBacklinksSettingTab | null = null;
 
+	readonly index = new VaultIndex(this.app);
+	revision = 0;
+	private syncFrame: number | null = null;
+	private disposed = false;
+
+	private scheduleSync() {
+		if (this.disposed || this.syncFrame !== null) return;
+		this.syncFrame = this.app.workspace.containerEl.win.requestAnimationFrame(() => {
+			this.syncFrame = null;
+			this.syncViews();
+		});
+	}
+
 	private readonly refreshAll = debounce(
 		() => {
-			for (const panel of this.panels()) panel.refresh();
+			this.revision++;
+			this.scheduleSync();
 		},
 		200,
 		true,
@@ -59,6 +73,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 	private readonly saveSoon = debounce(() => void this.persist(), 500, true);
 
 	override async onload() {
+		this.disposed = false;
 		const data = ((await this.loadData()) as Partial<PluginData> | null) ?? {};
 		this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
 		this.collapsed = data.collapsed ?? {};
@@ -95,21 +110,30 @@ export default class BetterBacklinksPlugin extends Plugin {
 			void this.showCoreNotice();
 
 			const { workspace, metadataCache, vault } = this.app;
-			this.registerEvent(workspace.on("layout-change", () => this.syncViews()));
-			this.registerEvent(workspace.on("active-leaf-change", () => this.syncViews()));
-			this.registerEvent(workspace.on("file-open", () => this.syncViews()));
+			this.registerEvent(workspace.on("layout-change", () => this.scheduleSync()));
+			this.registerEvent(workspace.on("active-leaf-change", () => this.scheduleSync()));
+			this.registerEvent(workspace.on("file-open", () => this.scheduleSync()));
 			this.registerEvent(metadataCache.on("resolved", () => this.refreshAll()));
 			this.registerEvent(
 				metadataCache.on("changed", (file) => {
+					this.index.changed(file);
 					this.refreshAll();
 					// Only this note's text changed, so only it needs checking for unlinked mentions.
 					for (const panel of this.panels()) void panel.recheckUnlinked(file);
 				}),
 			);
 			// A new or renamed note can be a title match before it has any links.
-			this.registerEvent(vault.on("create", () => this.refreshAll()));
+			this.registerEvent(
+				vault.on("create", (file) => {
+					if (file instanceof TFile) this.index.structureChanged(file);
+					else this.index.reset();
+					this.refreshAll();
+				}),
+			);
 			this.registerEvent(
 				vault.on("delete", (file) => {
+					if (file instanceof TFile) this.index.structureChanged(file, true);
+					else this.index.reset();
 					if (this.collapsedGroups.prune((path) => path !== file.path && this.app.vault.getFileByPath(path) !== null)) this.saveSoon();
 					for (const panel of this.panels()) panel.forgetUnlinked(file.path);
 					this.refreshAll();
@@ -117,6 +141,8 @@ export default class BetterBacklinksPlugin extends Plugin {
 			);
 			this.registerEvent(
 				vault.on("rename", (file, oldPath) => {
+					if (file instanceof TFile) this.index.structureChanged(file);
+					else this.index.reset();
 					if (file instanceof TFile) this.renameSavedState(oldPath, file.path);
 					else if (file instanceof TFolder && this.collapsedGroups.renameFolder(oldPath, file.path)) this.saveSoon();
 					this.renameExclusions(oldPath, file.path);
@@ -124,7 +150,7 @@ export default class BetterBacklinksPlugin extends Plugin {
 						panel.forgetUnlinked(oldPath);
 						if (file instanceof TFile) void panel.recheckUnlinked(file);
 					}
-					this.syncViews();
+					this.scheduleSync();
 					this.refreshAll();
 				}),
 			);
@@ -132,11 +158,16 @@ export default class BetterBacklinksPlugin extends Plugin {
 	}
 
 	override onunload() {
+		this.disposed = true;
+		this.refreshAll.cancel();
+		if (this.syncFrame !== null) this.app.workspace.containerEl.win.cancelAnimationFrame(this.syncFrame);
+		this.index.reset();
 		// Sections are child components, so unloading the plugin removes their DOM.
 		this.sections.clear();
 	}
 
 	async saveSettings() {
+		this.revision++;
 		await this.persist();
 		for (const section of this.sections.values()) section.rerender();
 		for (const view of this.sidebarViews()) view.rerender();
@@ -241,7 +272,8 @@ export default class BetterBacklinksPlugin extends Plugin {
 		if (same(daily, this.coreDailyNotes) && same(weekly, this.periodicNotesWeekly)) return;
 		this.coreDailyNotes = daily;
 		this.periodicNotesWeekly = weekly;
-		for (const panel of this.panels()) panel.refresh();
+		this.revision++;
+		this.scheduleSync();
 		// The settings' placeholders show these values.
 		this.settingTab?.refresh();
 	}

@@ -57,6 +57,7 @@ export class BacklinksSidebarView extends ItemView {
 	follow(file: TFile | null) {
 		if (!file) {
 			if (!this.panel.getTarget()) this.showEmpty("Open a note to see its backlinks.");
+			else this.panel.refreshIfNeeded();
 			return;
 		}
 		if (file.extension !== "md") {
@@ -65,7 +66,7 @@ export class BacklinksSidebarView extends ItemView {
 			return;
 		}
 		this.panel.setTarget(file);
-		this.panel.refresh();
+		this.panel.refreshIfNeeded();
 	}
 
 	/** Rebuilds every card, e.g. after a settings change. */

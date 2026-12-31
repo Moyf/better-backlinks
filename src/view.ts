@@ -75,6 +75,7 @@ export class BacklinksSection extends Component {
 			return;
 		}
 		window.cancelAnimationFrame(this.mountRetryFrame);
+		if (!this.view.containerEl.isShown()) return;
 		if (!this.mount(mode)) {
 			// Reading view builds its footer after rendering; try again next frame.
 			this.detach();
@@ -83,7 +84,7 @@ export class BacklinksSection extends Component {
 		}
 		this.mountRetry = 0;
 		this.panel.setTarget(file);
-		this.panel.refresh();
+		this.panel.refreshIfNeeded();
 	}
 
 	/** Re-mounts and rebuilds every card, e.g. after a settings change. */
@@ -129,6 +130,7 @@ export class BacklinksSection extends Component {
 	}
 
 	private detach() {
+		this.panel.setTarget(null);
 		this.rootEl.remove();
 		this.rootEl.hide();
 		this.resizeObserver.disconnect();
